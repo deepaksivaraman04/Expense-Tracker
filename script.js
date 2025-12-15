@@ -1,5 +1,6 @@
 // Currency formatter (INR with comma separators)
 const INR = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 });
+const NUM = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 0 });
 
 // Category presets
 const CATEGORY_PRESETS = {
@@ -65,16 +66,27 @@ function renderOverviewChart() {
   const data = {
     labels,
     datasets: [
-      { label: 'Income', data: incomes, backgroundColor: '#16a34a', barThickness: isMobile ? 18 : undefined, maxBarThickness: isMobile ? 18 : 42 },
-      { label: 'Expense', data: expenses, backgroundColor: '#ef4444', barThickness: isMobile ? 18 : undefined, maxBarThickness: isMobile ? 18 : 42 }
+      { label: 'Income', data: incomes, backgroundColor: '#16a34a', borderColor: '#16a34a', borderWidth: 1, borderSkipped: false, borderRadius: 6, maxBarThickness: isMobile ? 18 : 36, categoryPercentage: 0.6, barPercentage: 0.9 },
+      { label: 'Expense', data: expenses, backgroundColor: '#ef4444', borderColor: '#ef4444', borderWidth: 1, borderSkipped: false, borderRadius: 6, maxBarThickness: isMobile ? 18 : 36, categoryPercentage: 0.6, barPercentage: 0.9 }
     ]
   };
+  const maxY = Math.max(0, ...incomes, ...expenses);
+  const roundedMax = Math.max(1000, Math.ceil(maxY / 1000) * 1000);
   const options = {
     responsive: true,
-    plugins: { legend: { display: true, labels: { color: getComputedStyle(document.body).getPropertyValue('--muted').trim(), font: { size: isMobile ? 10 : 12 } } } },
+    maintainAspectRatio: false,
+    interaction: { mode: 'index', intersect: false },
+    plugins: {
+      legend: { display: true, labels: { color: getComputedStyle(document.body).getPropertyValue('--muted').trim(), font: { size: isMobile ? 10 : 12 } } },
+      tooltip: {
+        callbacks: {
+          label: (ctx) => `${ctx.dataset.label}: ${INR.format(ctx.parsed.y || 0)}`
+        }
+      }
+    },
     scales: {
       x: { ticks: { color: getComputedStyle(document.body).getPropertyValue('--muted').trim(), maxRotation: 0, autoSkip: true }, grid: { display:false } },
-      y: { ticks: { color: getComputedStyle(document.body).getPropertyValue('--muted').trim() }, grid: { color: 'rgba(148,163,184,0.2)' } }
+      y: { beginAtZero: true, suggestedMax: roundedMax, grace: '10%', ticks: { color: getComputedStyle(document.body).getPropertyValue('--muted').trim(), callback: (v) => NUM.format(v) }, grid: { color: 'rgba(148,163,184,0.2)' } }
     }
   };
   if (overviewChart) { overviewChart.data = data; overviewChart.options = options; overviewChart.update(); }
@@ -111,16 +123,28 @@ function renderBreakdown() {
   });
 }
 
-// Show charts only when data exists
+// Show charts only when data exists. Returns true if it changed from hidden to visible.
 function toggleChartsVisibility(){
-  if (!chartsSection) return;
-  chartsSection.style.display = transactions.length ? '' : 'none';
+  if (!chartsSection) return false;
+  const shouldShow = transactions.length > 0;
+  const wasHidden = chartsSection.style.display === 'none' || getComputedStyle(chartsSection).display === 'none';
+  chartsSection.style.display = shouldShow ? '' : 'none';
+  return shouldShow && wasHidden;
 }
 
 function refreshAnalytics(){
-  renderOverviewChart();
-  renderBreakdown();
-  toggleChartsVisibility();
+  const becameVisible = toggleChartsVisibility();
+  const renderAll = () => {
+    renderOverviewChart();
+    renderBreakdown();
+    if (overviewChart) overviewChart.resize();
+  };
+  if (becameVisible) {
+    // Wait one frame so layout is updated before Chart.js measures
+    requestAnimationFrame(renderAll);
+  } else {
+    renderAll();
+  }
 }
 function handleCategoryChange() {
   const isOther = categoryInput.value === 'Other';
